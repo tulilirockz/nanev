@@ -1,0 +1,21 @@
+Derive(
+	[
+		(
+			"out",
+			"/nix/store/31ryzw77kac59k8f8njf40rv4dsili1j-hi",
+			"",
+			""
+		)
+	],
+	[],
+	[],
+	"linux-x86_64",
+	"/bin/sh",
+	[],
+	[
+		("builder","/bin/sh"),
+		("name","hi"),
+		("out","/nix/store/31ryzw77kac59k8f8njf40rv4dsili1j-hi"),
+		("system","linux-x86_64")
+	]
+)
