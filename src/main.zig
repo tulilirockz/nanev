@@ -1,5 +1,7 @@
 const std = @import("std");
 
+const ValidToken = struct { TokenType, ?TextType };
+
 const TokenType = enum {
     OpenParenthesis,
     ClosedParenthesis,
@@ -7,14 +9,22 @@ const TokenType = enum {
     ClosedBackets,
     CommaSeparator,
     StrQuotes,
-    Derive,
     Eof,
+    String,
+    Symbol,
+};
+
+const Symbol = enum { Derive };
+
+const TextType = union {
+    sym: Symbol,
+    txt: []const u8,
 };
 
 pub fn main() !void {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const alloc = gpa.allocator();
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
     const args = try std.process.argsAlloc(alloc);
     defer std.process.argsFree(alloc, args);
 
@@ -29,25 +39,21 @@ pub fn main() !void {
     const raw_drv_data = try derivation_data.readAllAlloc(alloc, 2048);
     defer alloc.free(raw_drv_data);
 
-    // Lexer
-    var tokens = std.ArrayList(TokenType).init(alloc);
-    var strings = std.ArrayList([]const u8).init(alloc);
+    var tokens = std.ArrayList(ValidToken).init(alloc);
     defer tokens.deinit();
-    defer strings.deinit();
     var idx: usize = 0;
     while (true) : (idx += 1) {
         if (raw_drv_data.len <= idx)
             break;
         const tkn = raw_drv_data[idx];
         switch (tkn) {
-            '(' => try tokens.append(.OpenParenthesis),
-            ')' => try tokens.append(.ClosedParenthesis),
-            '[' => try tokens.append(.OpenBackets),
-            ']' => try tokens.append(.ClosedParenthesis),
-            ',' => try tokens.append(.CommaSeparator),
+            '(' => try tokens.append(.{ .OpenParenthesis, null }),
+            ')' => try tokens.append(.{ .ClosedParenthesis, null }),
+            '[' => try tokens.append(.{ .OpenParenthesis, null }),
+            ']' => try tokens.append(.{ .ClosedParenthesis, null }),
+            ',' => try tokens.append(.{ .CommaSeparator, null }),
             '"' => {
-                try tokens.append(.StrQuotes);
-                // iterate on the code, find another ", if is end, error, otherwise, get string and put it as a enum of StrContent
+                try tokens.append(.{ .StrQuotes, null });
 
                 idx += 1;
                 const stateptr = idx;
@@ -61,7 +67,6 @@ pub fn main() !void {
 
                     const anotherdata = raw_drv_data[anotheridx];
 
-                    std.debug.print("wjat {d}", .{anotherdata});
                     if (anotherdata == '"') {
                         idx += anotheridx - stateptr;
                         break;
@@ -69,19 +74,20 @@ pub fn main() !void {
                         try newstr.append(anotherdata);
                     }
                 }
-                try strings.append(newstr.items);
+                defer newstr.deinit();
+                const slice = try newstr.toOwnedSlice();
+                defer alloc.free(slice);
+                try tokens.append(.{ .String, .{ .txt = slice } });
             },
             'D' => {
                 if (std.mem.eql(u8, raw_drv_data[idx .. idx + 6], "Derive")) {
-                    try tokens.append(.Derive);
+                    try tokens.append(.{ .Symbol, .{ .sym = .Derive } });
                     idx += 6;
                     continue;
                 }
                 return error.Unimplemented;
             },
-            ' ' => {},
-            '\t' => {},
-            '\n' => {},
+            ' ' | '\t' | '\n' => {},
             0x0 => break,
             else => {
                 // std.debug.print("character {d}", .{tkn});
@@ -89,10 +95,6 @@ pub fn main() !void {
             },
         }
     }
-    const data = try std.json.stringifyAlloc(alloc, tokens.items, .{ .whitespace = .indent_4 });
-    const strdata = try std.json.stringifyAlloc(alloc, strings.items, .{ .whitespace = .indent_4 });
-    defer alloc.free(data);
 
-    try std.io.getStdOut().writer().writeAll(data);
-    try std.io.getStdOut().writer().writeAll(strdata);
+    // for (tokens.items) |tkn| {}
 }
